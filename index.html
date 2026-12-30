@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chakri Studio</title>
+<style>
+*{box-sizing:border-box}body{background:#101115;color:#fafafa;font:16px system-ui;margin:5vw auto;padding:0 4%;max-width:1250px}
+header,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #34363e;padding-bottom:24px;margin-bottom:34px}
+b{font-size:24px;letter-spacing:-1px}small,label{color:#bac0cf;font-size:13px}
+main{display:grid;grid-template-columns:2fr 1fr;gap:26px}
+canvas{width:100%;border-radius:14px;background:black}
+textarea,button,a{border:1px solid #393c44;background:#202329;color:white;border-radius:9px;padding:12px;font:inherit}
+textarea{display:block;width:100%;height:390px;font:14px/1.6 monospace;margin:10px 0}
+button,a{cursor:pointer;font-weight:600;text-decoration:none}
+button:hover,a:hover{border-color:#cbff70}button:disabled{opacity:.5}
+#exportBtn,a{background:#cbff70;color:#131610}
+input{width:100%;accent-color:#cbff70;margin:18px 0}
+output{display:block;margin:14px 0;color:#cbff70}
+@media(max-width:820px){main{display:block}}
+</style>
+<header><b>◩ Chakri Studio</b><small>1920 × 1080 · Local video editor</small></header>
+<main><section>
+<canvas width="1920" height="1080" id="screenVideo"></canvas>
+<input type="range" aria-label="Timeline" min="0" max="1" step=".01" value="0" id="seek">
+<footer><button id="play">Play</button><span id="time"></span>
+<button id="exportBtn">Export video</button><a hidden id="save">Download</a></footer>
+<output id="status" aria-live="polite"></output>
+</section><section>
+<label for="code">PROJECT · JSON</label>
+<textarea spellcheck="false" id="code">{
+  "channel": "Chakri",
+  "pageId": "",
+  "url": "",
+  "description": "",
+  "scenes": [
+    {
+      "title": "Start with an idea.",
+      "caption": "01   /   WRITE",
+      "seconds": 3,
+      "color": "#baff65"
+    },
+    {
+      "title": "Make it move.",
+      "caption": "02   /   ANIMATE",
+      "seconds": 3,
+      "color": "#88caff"
+    },
+    {
+      "title": "Chakri",
+      "caption": "03   /   SHARE",
+      "seconds": 3,
+      "color": "#ffac82"
+    }
+  ]
+}</textarea>
+<button id="apply">Apply code</button>
+<p><small>Apply edits before exporting. Keep this tab visible until the download is ready. Save your JSON separately to reuse it.</small></p>
+</section></main>
+<script>
+const $=id=>document.getElementById(id)
+const canvas=$('screenVideo'), ctx=canvas.getContext('2d')
+const seek=$('seek'), play=$('play'), code=$('code'), download=$('save')
+let project,duration,frame,recording=false
+function parse(raw){
+  const p=JSON.parse(raw)
+  if(!Array.isArray(p?.scenes)||!p.scenes.length) throw Error('Add at least one scene.')
+  for(const key of ['channel','pageId','url','description']){
+    if(typeof p[key]!=='string'||p[key].length>100) throw Error('Check '+key+' (up to 100 characters).')
+  }
+  let total=0
+  for(const [i,s] of p.scenes.entries()){
+    if(typeof s?.title!=='string'||!s.title.trim()||s.title.length>48||
+       typeof s.caption!=='string'||s.caption.length>80||
+       !Number.isFinite(s.seconds)||s.seconds<1||s.seconds>60||
+       !/^#[a-f0-9]{6}$/i.test(s.color))
+      throw Error('Check scene '+(i+1)+'. Use a title (1–48 characters), caption (up to 80), 1–60 seconds and #RRGGBB.')
+    total+=s.seconds
+  }
+  if(total>300) throw Error('Keep the total under five minutes or exactly five.')
+  return [p,total]
+}
+function draw(t){
+  seek.value=t
+  $('time').textContent=t.toFixed(1)+' / '+duration.toFixed(1)+' s'
+  let i=0,u=t
+  const list=project.scenes
+  while(i<list.length-1&&u>=list[i].seconds) u-=list[i++].seconds
+  const s=list[i],phase=u/s.seconds
+  ctx.fillStyle='#101217'
+  ctx.fillRect(0,0,1920,1080)
+  ctx.save()
+  ctx.translate(1610,490+80*Math.sin(t))
+  ctx.rotate(t*.25)
+  ctx.strokeStyle=s.color
+  for(let j=0;j<22;j++){
+    ctx.globalAlpha=.16+j*.025
+    ctx.rotate(.055)
+    ctx.beginPath()
+    ctx.ellipse(0,0,230+j*12,550,0,0,Math.PI*2)
+    ctx.lineWidth=3
+    ctx.stroke()
+  }
+  ctx.restore()
+  function line(str,y,size,color,width=1220){
+    ctx.fillStyle=color
+    ctx.font='bold '+size+'px sans-serif'
+    ctx.fillText(str,110,y,width)
+  }
+  line([project.channel,project.pageId].filter(Boolean).join('   /   '),120,42,'white')
+  line(s.caption,405,38,s.color)
+  const ease=1-Math.pow(1-Math.min(1,u*2.5),3)
+  ctx.globalAlpha=.2+.8*ease
+  line(s.title,660-55*ease,154,'white')
+  ctx.globalAlpha=1
+  line(project.description,760,44,'#c7cbd5')
+  line(project.url,965,34,s.color)
+  ctx.fillRect(110,1010,1700*(i+phase)/list.length,6)
+}
+function stop(){
+  cancelAnimationFrame(frame)
+  frame=0
+  play.textContent='Play'
+}
+function apply(){
+  stop()
+  try{
+    const result=parse(code.value)
+    project=result[0]
+    duration=result[1]
+    seek.max=duration
+    draw(0)
+    $('status').textContent='Ready · '+project.scenes.length+' scenes'
+    return true
+  }catch(e){$('status').textContent=e.message;return false}
+}
+function run(start,done){
+  const base=performance.now()-start*1000
+  function tick(){
+    const t=Math.min(duration,(performance.now()-base)/1000)
+    draw(t)
+    if(t<duration) frame=requestAnimationFrame(tick)
+    else{stop();done?.()}
+  }
+  tick()
+}
+$('apply').onclick=apply
+seek.oninput=()=>{stop();draw(+seek.value)}
+play.onclick=()=>{
+  if(frame) return stop()
+  play.textContent='Pause'
+  run(+seek.value>=duration?0:+seek.value)
+}
+function lock(value){
+  recording=value
+  for(const el of document.querySelectorAll('button,textarea,input')) el.disabled=value
+}
+document.onvisibilitychange=()=>{
+  if(document.hidden&&recording) abortExport?.()
+}
+let abortExport
+$('exportBtn').onclick=()=>{
+  if(!apply()) return
+  download.hidden=true
+  if(download.href) URL.revokeObjectURL(download.href)
+  let stream,rec,failed=false
+  const chunks=[]
+  function finish(){
+    stop()
+    stream?.getTracks().forEach(track=>track.stop())
+    lock(false)
+    abortExport=null
+  }
+  function fail(message){
+    failed=true
+    if(rec?.state==='recording') rec.stop()
+    finish()
+    $('status').textContent=message
+  }
+  try{
+    if(!window.MediaRecorder||!canvas.captureStream) throw Error('Try a recent desktop Chrome browser.')
+    const mimeType=['video/mp4','video/webm;codecs=vp8','video/webm'].find(m=>MediaRecorder.isTypeSupported(m))
+    if(!mimeType) throw Error('No compatible encoder found.')
+    stream=canvas.captureStream(30)
+    rec=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:8000000})
+    rec.ondataavailable=e=>{if(e.data.size) chunks.push(e.data)}
+    rec.onerror=()=>fail('Recording failed. Try a shorter project.')
+    rec.onstop=()=>{
+      if(failed) return
+      finish()
+      if(!chunks.length) return fail('No frames recorded. Retry in Chrome.')
+      download.href=URL.createObjectURL(new Blob(chunks,{type:mimeType}))
+      download.download='Chakri.'+(mimeType.includes('mp4')?'mp4':'webm')
+      download.hidden=false
+      $('status').textContent='Your video is ready.'
+    }
+    lock(true)
+    abortExport=()=>fail('Export interrupted. Keep this tab visible and retry.')
+    $('status').textContent='Recording in real time…'
+    rec.start(1000)
+    run(0,()=>rec.stop())
+  }catch(e){fail(e.message)}
+}
+apply()
+</script></html>
