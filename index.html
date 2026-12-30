@@ -197,8 +197,11 @@ $('exportBtn').onclick=()=>{
     lock(true)
     abortExport=()=>fail('Export interrupted. Keep this tab visible and retry.')
     $('status').textContent='Recording in real time…'
+    rec.onstart=()=> {
+      if(!failed) run(0,()=>rec.stop())
+    }
     rec.start(1000)
-    run(0,()=>rec.stop())
+    draw(0)
   }catch(e){fail(e.message)}
 }
 apply()
